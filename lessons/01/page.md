@@ -14,6 +14,20 @@ AI 실무 활용 교육의 첫 시간입니다. 생성형 AI가 무엇인지 이
 
 [실습 결과물: 사무 자동화 테스트 (PDF)](files/office-automation-test.pdf)
 
+## 수업 영상
+
+### 1-1
+
+https://www.youtube.com/watch?v=LqhOFiHKLt0
+
+### 1-2
+
+https://www.youtube.com/watch?v=0kgUPlN8uVM
+
+### 1-3
+
+https://www.youtube.com/watch?v=5DOyTDJ6690
+
 ## 오늘 다룬 내용
 
 ### 1. AI 기본 개념

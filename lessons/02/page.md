@@ -24,6 +24,10 @@ https://github.com/Jlim01/coast_guard_project1
 
 [웹 오목 게임 개발기 (PDF)](files/omok-devlog.pdf)
 
+## 수업 영상
+
+https://www.youtube.com/watch?v=U-TxMxyqWLI
+
 ## 프롬프트 기록
 
 [오목 게임 프롬프트 기록](prompts.md)

@@ -88,6 +88,7 @@
     });
     return { data, body: text.slice(m[0].length) };
   }
+  const safeDecode = (x) => { try { return decodeURIComponent(x); } catch (e) { return x; } };
   const oneLine = (s) => String(s || "").replace(/[\r\n]+/g, " ").trim();
   function pageText(fm, body) {
     return "---\ntitle: " + oneLine(fm.title) + "\ndate: " + oneLine(fm.date) + "\nsummary: " + oneLine(fm.summary) + "\n---\n\n" + body.replace(/\s+$/, "") + "\n";
@@ -197,6 +198,7 @@
         try {
           if (blob) {
             session.token = await decryptToken(blob, input.value);
+            session.setupPassword = input.value; // 설정에서 키·힌트만 바꿀 때 다시 묻지 않도록 메모리에만 둠
             session.save(); renderTools(); done(true); return;
           }
           if ((await sha256hex(SETUP_SALT + input.value)) === SETUP_HASH) {
@@ -414,6 +416,19 @@
   }
   function setActions(nodes) { actions.replaceChildren(...(nodes || [])); }
 
+  // 유튜브 주소(watch?v= / youtu.be / shorts / embed)에서 영상 ID만 뽑는다. 아니면 null.
+  function youtubeId(href) {
+    let u; try { u = new URL(href); } catch (e) { return null; }
+    const host = u.hostname.replace(/^(www|m)\./, "");
+    let id = null;
+    if (host === "youtu.be") id = u.pathname.slice(1).split("/")[0];
+    else if (host === "youtube.com" || host === "youtube-nocookie.com") {
+      const m = /^\/(?:shorts|embed|live)\/([\w-]{11})/.exec(u.pathname);
+      id = m ? m[1] : (u.pathname === "/watch" ? u.searchParams.get("v") : null);
+    }
+    return id && /^[\w-]{11}$/.test(id) ? id : null;
+  }
+
   // ================= 마크다운 → 노션식 블록 =================
   function renderMarkdown(md, base, lesson, localFiles) {
     let html;
@@ -429,7 +444,7 @@
     const localUrl = (rel) => localFiles && localFiles[rel] ? localFiles[rel] : null;
     root.querySelectorAll("img[src]").forEach((img) => {
       const s = img.getAttribute("src");
-      if (!/^[a-z]+:|^\//i.test(s)) img.setAttribute("src", localUrl(s) || base + s);
+      if (!/^[a-z]+:|^\//i.test(s)) img.setAttribute("src", localUrl(safeDecode(s)) || base + s);
       img.loading = "lazy";
     });
     const sizes = {};
@@ -447,8 +462,8 @@
           el("span", { class: "fb-meta" }, [el("div", { class: "fb-name", text: label }), el("div", { class: "fb-sub", text: "하위 페이지" })])
         ]));
       } else if (!external && FILE_EXT.test(href)) {
-        const rel = href.replace(/^\.\//, "");
-        const url = localUrl(rel) || base + rel;
+        const rel = safeDecode(href.replace(/^\.\//, "")); // marked가 한글 경로를 %인코딩하므로 풀어서 찾는다
+        const url = localUrl(rel) || base + href.replace(/^\.\//, "");
         const ext = (href.match(/\.([a-z0-9]+)$/i) || [, ""])[1].toLowerCase();
         const size = sizes[rel] != null ? sizes[rel] : (localFiles && localFiles.__sizes ? localFiles.__sizes[rel] : null);
         const dlName = label.replace(/\s*\((PPTX?|PDF|DOCX?|XLSX?|HWPX?|ZIP)\)\s*$/i, "") + "." + ext;
@@ -458,6 +473,15 @@
           el("span", { class: "ext " + ext, text: ext.toUpperCase() }),
           el("span", { class: "fb-meta" }, [el("div", { class: "fb-name", text: label }), el("div", { class: "fb-sub", text: [ext.toUpperCase(), fmtSize(size)].filter(Boolean).join(" · ") })]),
           el("span", { class: "fb-actions" }, acts)
+        ]));
+      } else if (external && youtubeId(href) && label.replace(/\/$/, "") === href.replace(/\/$/, "")) {
+        p.replaceWith(el("div", { class: "video-embed" }, [
+          el("iframe", {
+            src: "https://www.youtube-nocookie.com/embed/" + youtubeId(href),
+            title: "YouTube 영상", loading: "lazy", allowfullscreen: true,
+            allow: "accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen",
+            referrerpolicy: "strict-origin-when-cross-origin"
+          })
         ]));
       } else if (external && label.replace(/\/$/, "") === href.replace(/\/$/, "")) {
         let u; try { u = new URL(href); } catch (e) { return; }
@@ -469,7 +493,7 @@
     });
     root.querySelectorAll("a[href]").forEach((a) => {
       const h = a.getAttribute("href");
-      if (/^\s*javascript:/i.test(h)) a.removeAttribute("href");
+      if (/^javascript:/i.test(h.replace(/[\u0000-\u0020]/g, ""))) a.removeAttribute("href");
       else if (/^https?:\/\//i.test(h)) { a.target = "_blank"; a.rel = "noopener"; }
     });
     root.querySelectorAll("table").forEach((t) => { const w = el("div", { class: "table-wrap" }); t.replaceWith(w); w.append(t); });
@@ -567,7 +591,7 @@
   }
   function safeName(name, taken) {
     const dot = name.lastIndexOf(".");
-    let stem = (dot > 0 ? name.slice(0, dot) : name).normalize("NFC").replace(/[\\/:*?"<>|#%{}^~\[\]`]+/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "file";
+    let stem = (dot > 0 ? name.slice(0, dot) : name).normalize("NFC").replace(/[\\/:*?"<>|#%{}^~\[\]`()]+/g, "").replace(/\s+/g, "-").replace(/-+/g, "-").replace(/^[-.]+|[-.]+$/g, "") || "file";
     const ext = dot > 0 ? name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, "") : "";
     let n = 1, out;
     do { out = "files/" + stem + (n > 1 ? "-" + n : "") + (ext ? "." + ext : ""); n++; } while (taken.has(out));
@@ -754,10 +778,20 @@
       const text = slug ? "# " + oneLine(title) + "\n\n" + body.value.replace(/\s+$/, "") + "\n"
         : pageText({ title, date: dateInput.value, summary: summaryInput.value }, body.value);
 
+      saveBtn.disabled = true;
+      // 차시 목록은 GitHub의 최신본에 내 변경만 얹는다 (다른 운영진이 방금 저장한 차시를 덮어쓰지 않도록)
+      let latest = lessons || [];
+      try {
+        status.textContent = "최신 목록을 확인하는 중…";
+        const r = await readRepoFile("lessons/lessons.json");
+        if (r) latest = JSON.parse(r.text).lessons || latest;
+      } catch (e) { saveBtn.disabled = false; status.textContent = ""; toast(ghError(e), "error"); return; }
+      if (isNew && latest.some((l) => l.id === newId)) { saveBtn.disabled = false; status.textContent = ""; idInput.focus(); toast(lessonLabel(newId) + " 페이지가 이미 있습니다. 다른 번호를 골라 주세요.", "error"); return; }
+
       // 차시 목록 갱신
       const files = state.files.filter((f) => !state.removed.has(f.path)).concat(state.added.map((a) => ({ path: a.path, size: a.file.size })));
-      const list = (lessons || []).filter((l) => l.id !== newId);
-      const prev = findLesson(newId);
+      const list = latest.filter((l) => l.id !== newId);
+      const prev = latest.find((l) => l.id === newId);
       const entry = prev ? Object.assign({}, prev) : { id: newId, subpages: [] };
       entry.files = files;
       if (slug) entry.subpages = (entry.subpages || []).map((s) => s.slug === slug ? { slug, title: oneLine(title) } : s);
@@ -765,7 +799,6 @@
       list.push(entry);
       const manifest = manifestText(list);
 
-      saveBtn.disabled = true;
       try {
         await commit({
           message: (isNew ? lessonLabel(newId) + " 페이지 만듦" : lessonLabel(newId) + (slug ? " 하위 페이지" : " 페이지") + " 수정") + " (사이트 편집기)",
@@ -798,7 +831,9 @@
       }
       clearTimeout(delArmed);
       delBtn.disabled = true; saveBtn.disabled = true;
-      const manifest = manifestText((lessons || []).filter((l) => l.id !== id));
+      let latest = lessons || [];
+      try { const r = await readRepoFile("lessons/lessons.json"); if (r) latest = JSON.parse(r.text).lessons || latest; } catch (e) {}
+      const manifest = manifestText(latest.filter((l) => l.id !== id));
       try {
         await commit({ message: lessonLabel(id) + " 페이지 삭제 (사이트 편집기)", put: [{ path: "lessons/lessons.json", text: manifest }],
           removePrefix: "lessons/" + id + "/", onProgress: (t) => { status.textContent = t; } });
@@ -858,8 +893,16 @@
     const firstTime = !blob;
 
     saveBtn.addEventListener("click", async () => {
-      const token = tokenInput.value.trim() || session.token;
-      const password = pw1.value || session.setupPassword;
+      const typedToken = tokenInput.value.trim();
+      let token = typedToken || session.token;
+      let password = pw1.value || session.setupPassword;
+      if (!password && blob && token) { // 새로고침 등으로 현재 비밀번호를 잊은 경우: 한 번 더 확인
+        const keep = session.token; session.token = null;
+        const r = await unlock("설정을 저장하려면");
+        if (r !== true) { session.token = keep; return; }
+        password = session.setupPassword;
+        if (!typedToken) token = session.token;
+      }
       if (!token) { tokenInput.focus(); toast("GitHub 키를 붙여 넣어 주세요.", "error"); return; }
       if (pw1.value && pw1.value !== pw2.value) { pw2.focus(); toast("새 비밀번호 두 칸이 서로 다릅니다.", "error"); return; }
       if (!password) { pw1.focus(); toast("편집 비밀번호를 정해 주세요.", "error"); return; }
